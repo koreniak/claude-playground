@@ -1,5 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { NavigationType, useLocation, useNavigationType, useSearchParams } from 'react-router'
+
+import { isOtherParamsUpdate } from '@/shared/lib/router'
 
 const PARAM = 'q'
 
@@ -25,22 +27,31 @@ export function useSearchQuery(): [string, (value: string) => void] {
   // Forward (POP) can land on such an entry too, so they always count as outside changes.
   const ownUpdate =
     navigationType === NavigationType.Replace && isFromSearchField(location.state)
+  // An update of another part of the address, such as a new order.
+  const otherParamsUpdate = isOtherParamsUpdate(navigationType, location.state)
 
   const [query, setLocalQuery] = useState(urlQuery)
   const [syncedKey, setSyncedKey] = useState(location.key)
+  // Letters an update of another part of the address dropped from `?q=`, to write back.
+  const [lostQuery, setLostQuery] = useState<string | null>(null)
 
   // Follow address changes that did not come from this field: a link to `/pokemon`, Back or
   // Forward. The field's own updates can land after later letters, so comparing values is not
-  // enough: they are told apart by navigation type and state. Updated during render, as React
-  // recommends for state that follows a changing input.
+  // enough: they are told apart by navigation type and state. An update of another part of the
+  // address keeps the field as it is. Updated during render, as React recommends for state that
+  // follows a changing input.
   if (!ownUpdate && location.key !== syncedKey) {
     setSyncedKey(location.key)
-    setLocalQuery(urlQuery)
+    if (otherParamsUpdate) {
+      setLostQuery(query !== urlQuery ? query : null)
+    } else {
+      setLocalQuery(urlQuery)
+      setLostQuery(null)
+    }
   }
 
-  const setQuery = useCallback(
+  const writeQuery = useCallback(
     (value: string) => {
-      setLocalQuery(value)
       setSearchParams(
         (current) => {
           const next = new URLSearchParams(current)
@@ -54,6 +65,20 @@ export function useSearchQuery(): [string, (value: string) => void] {
     },
     [setSearchParams],
   )
+
+  const setQuery = useCallback(
+    (value: string) => {
+      setLocalQuery(value)
+      setLostQuery(null)
+      writeQuery(value)
+    },
+    [writeQuery],
+  )
+
+  // Write the dropped letters back, once: afterwards the address has them.
+  useEffect(() => {
+    if (lostQuery !== null && lostQuery !== urlQuery) writeQuery(lostQuery)
+  }, [lostQuery, urlQuery, writeQuery])
 
   return [query, setQuery]
 }
