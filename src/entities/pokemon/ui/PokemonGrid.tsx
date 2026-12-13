@@ -18,7 +18,13 @@ function GridList({ children, label }: { children: ReactNode; label: string }) {
   )
 }
 
-export function PokemonGrid({ items }: { items: Pokemon[] }) {
+interface PokemonGridProps {
+  items: Pokemon[]
+  /** Makes each card a button that calls this with its Pokémon. */
+  onSelect?: (pokemon: Pokemon) => void
+}
+
+export function PokemonGrid({ items, onSelect }: PokemonGridProps) {
   return (
     <GridList label="Pokémon">
       {items.map((pokemon, index) => (
@@ -29,7 +35,10 @@ export function PokemonGrid({ items }: { items: Pokemon[] }) {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.4, ease: 'easeOut', delay: (index % PAGE_SIZE) * 0.025 }}
         >
-          <PokemonCard pokemon={pokemon} />
+          <PokemonCard
+            pokemon={pokemon}
+            onSelect={onSelect ? () => onSelect(pokemon) : undefined}
+          />
         </motion.li>
       ))}
     </GridList>

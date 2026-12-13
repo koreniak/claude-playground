@@ -6,7 +6,8 @@ import { Button } from './button'
 interface ErrorMessageProps {
   title: string
   message: string
-  onRetry: () => void
+  /** Shows a "Try again" button; leave it out when trying again cannot help. */
+  onRetry?: () => void
 }
 
 export function ErrorMessage({ title, message, onRetry }: ErrorMessageProps) {
@@ -19,10 +20,12 @@ export function ErrorMessage({ title, message, onRetry }: ErrorMessageProps) {
       <AlertTitle className="text-base font-semibold">{title}</AlertTitle>
       <AlertDescription className="gap-3 text-foreground/80">
         <p>{message}</p>
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          <RotateCw aria-hidden="true" />
-          Try again
-        </Button>
+        {onRetry && (
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            <RotateCw aria-hidden="true" />
+            Try again
+          </Button>
+        )}
       </AlertDescription>
     </Alert>
   )

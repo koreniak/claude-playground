@@ -3,19 +3,16 @@ import { ImageOff } from 'lucide-react'
 
 import { Badge, Card, CardContent } from '@/shared/ui'
 import { formatPokemonName, formatPokemonNumber } from '../lib/format'
+import { typeColor } from '../lib/typeColor'
 import type { Pokemon } from '../model/types'
 
-const KNOWN_TYPES = new Set([
-  'normal', 'fire', 'water', 'electric', 'grass', 'ice',
-  'fighting', 'poison', 'ground', 'flying', 'psychic', 'bug',
-  'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy',
-])
-
-function typeColor(type: string): string {
-  return KNOWN_TYPES.has(type) ? `var(--color-type-${type})` : 'var(--color-type-unknown)'
+interface PokemonCardProps {
+  pokemon: Pokemon
+  /** Makes the whole card a button that calls this. */
+  onSelect?: () => void
 }
 
-export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
+export function PokemonCard({ pokemon, onSelect }: PokemonCardProps) {
   const name = formatPokemonName(pokemon.name)
   const style = { '--type': typeColor(pokemon.primaryType) } as CSSProperties
 
@@ -23,9 +20,9 @@ export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
     <Card
       style={style}
       data-testid="pokemon-card"
-      className="group h-full gap-0 overflow-hidden border-border/60 py-0 shadow-card transition-[translate,box-shadow,border-color] duration-300 ease-out hover:-translate-y-1 hover:border-(--type)/40 hover:shadow-card-hover motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+      className="group relative h-full gap-0 overflow-hidden border-border/60 py-0 shadow-card transition-[translate,box-shadow,border-color] duration-300 ease-out hover:-translate-y-1 hover:border-(--type)/40 hover:shadow-card-hover has-focus-visible:border-ring has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
-      <div className="relative flex aspect-square items-center justify-center bg-[radial-gradient(circle_at_50%_40%,color-mix(in_oklch,var(--type)_22%,var(--card)),color-mix(in_oklch,var(--type)_8%,var(--card))_70%)]">
+      <div className="relative flex aspect-square items-center justify-center bg-[radial-gradient(circle_at_50%_40%,color-mix(in_oklab,var(--type)_22%,var(--card)),color-mix(in_oklab,var(--type)_8%,var(--card))_70%)]">
         {pokemon.imageUrl ? (
           <img
             src={pokemon.imageUrl}
@@ -49,7 +46,19 @@ export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
 
       <CardContent className="flex items-center justify-between gap-3 px-4 py-3.5">
         <h2 className="truncate text-base font-semibold tracking-tight text-foreground">
-          {name}
+          {onSelect ? (
+            // The ::after layer stretches over the card, so a click anywhere opens it,
+            // while the button keeps a valid structure and the name as its label.
+            <button
+              type="button"
+              onClick={onSelect}
+              className="outline-none after:absolute after:inset-0 after:content-['']"
+            >
+              {name}
+            </button>
+          ) : (
+            name
+          )}
         </h2>
         <Badge
           className="bg-(--type) text-[0.6875rem] font-semibold tracking-wide text-white uppercase shadow-sm"
