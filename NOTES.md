@@ -966,3 +966,7 @@ testing.ts                    скидання кешу для тестів
 - Зачекав ще 11 с → «Couldn't load Pokémon details», «Can't reach PokéAPI…» і «Try again».
 - Повернув `fetch` і клікнув «Try again» → відкрився Charmeleon.
 - Прочитав консоль → помилок немає; читав лише після цих дій.
+
+## Deploy
+
+Сайт на GitHub Pages: https://koreniak.github.io/claude-playground/
