@@ -5,9 +5,10 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, isPreview }) => ({
   // GitHub Pages serves the site from /<repo>/; the dev server and tests stay on /.
-  base: command === 'build' ? '/claude-playground/' : '/',
+  // `vite preview` runs with command 'serve', so it needs isPreview to match the build.
+  base: command === 'build' || isPreview ? '/claude-playground/' : '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
