@@ -135,7 +135,7 @@ export function HomePage() {
               viewport={{ once: true, amount: 0.4 }}
               transition={{ duration: 0.5, ease: 'easeOut', delay: index * 0.1 }}
             >
-              <Card className="h-full border-border/60 shadow-card transition-[translate,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-card-hover motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+              <Card className="h-full border-border/60 shadow-card">
                 <CardContent className="flex flex-col gap-3">
                   <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
                     <feature.icon className="size-5" aria-hidden="true" />

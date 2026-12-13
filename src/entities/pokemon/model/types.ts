@@ -30,6 +30,12 @@ export interface PokemonDetailResponse {
   }>
 }
 
+/** Name and number of one Pokémon, from the full list. */
+export interface PokemonIndexEntry {
+  id: number
+  name: string
+}
+
 /** View model for one catalog card. */
 export interface Pokemon {
   id: number

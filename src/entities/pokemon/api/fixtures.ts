@@ -40,7 +40,7 @@ export function fakePokeApi(total: number) {
       previous: null,
       results: Array.from({ length: end - offset }, (_, index) => ({
         name: `pokemon-${offset + index + 1}`,
-        url: '',
+        url: `${url.origin}/api/v2/pokemon/${offset + index + 1}/`,
       })),
     }
     return json(list)
