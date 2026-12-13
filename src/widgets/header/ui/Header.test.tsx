@@ -33,6 +33,12 @@ describe('Header', () => {
     expect(screen.getByRole('link', { name: 'Home' })).not.toHaveAttribute('aria-current')
   })
 
+  it('has a theme switch', () => {
+    renderHeaderAt('/')
+
+    expect(screen.getByRole('button', { name: /Switch to (dark|light) theme/ })).toBeInTheDocument()
+  })
+
   it('is not in the scrolled state at the top of the page', () => {
     renderHeaderAt('/')
 
