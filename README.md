@@ -4,6 +4,8 @@ A small, animated Pokémon catalog. The home page introduces the site; the catal
 Pokémon cards (official artwork, number, name and primary type) loaded live from
 [PokéAPI](https://pokeapi.co/docs/v2), 24 at a time.
 
+Live site: https://koreniak.github.io/claude-playground/
+
 ## Stack
 
 - [Vite](https://vite.dev) + [React](https://react.dev) + TypeScript
@@ -30,7 +32,7 @@ Then open http://localhost:5173.
 | ----------------- | ------------------------------------ |
 | `npm run dev`     | Start the dev server                 |
 | `npm run build`   | Type-check and build to `dist/`      |
-| `npm run preview` | Serve the production build locally   |
+| `npm run preview` | Serve the production build locally at http://localhost:4173/claude-playground/ |
 | `npm run lint`    | Lint with Oxlint                     |
 | `npm test`        | Run the tests once with Vitest       |
 
@@ -41,8 +43,8 @@ Then open http://localhost:5173.
 | `/`        | Home: what the site is, and a "Go to Pokémon" button |
 | `/pokemon` | The Pokémon catalog with "Load more"              |
 
-The app uses client-side routing. When you deploy `dist/`, configure the host to serve
-`index.html` for unknown paths, so that opening `/pokemon` directly works.
+The app uses client-side routing. See [Deploy](#deploy) for how direct links and reloads
+work on GitHub Pages.
 
 ## Configuration
 
@@ -73,3 +75,30 @@ Rules:
 ## CI
 
 `.github/workflows/ci.yml` runs lint, tests and the build on every push and pull request.
+
+## Deploy
+
+`.github/workflows/deploy.yml` deploys the site to GitHub Pages on every push to `main`
+(or by hand with "Run workflow"). It runs the tests, builds, and uploads `dist/`.
+
+- The site lives under `/claude-playground/`. `vite.config.ts` sets this `base` for
+  `vite build` and `vite preview`; the dev server and tests stay on `/`.
+  React Router gets the same path as `basename` (`src/app/router.tsx`).
+- GitHub Pages cannot rewrite unknown paths to `index.html`. The workflow copies
+  `index.html` to `404.html`, so opening `/claude-playground/pokemon` directly or reloading
+  it shows the app. Such pages still return HTTP status 404.
+- If the repository is renamed, update `base` in `vite.config.ts` and the test in
+  `vite.config.test.ts`.
+
+## Branches and releases
+
+- `main` is the deployed branch. It is protected: changes come only through a pull request
+  with a passing "Lint, test and build" check; force pushes and deletion are blocked.
+- `dev` collects changes and is checked before a release.
+- Each commit goes on its own branch from `dev` → pull request into `dev` → check `dev` →
+  pull request from `dev` into `main`.
+- Each commit bumps the version in `package.json` and `package-lock.json`:
+
+  ```bash
+  npm version patch --no-git-tag-version
+  ```
