@@ -5,7 +5,9 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  // GitHub Pages serves the site from /<repo>/; the dev server and tests stay on /.
+  base: command === 'build' ? '/claude-playground/' : '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -17,4 +19,4 @@ export default defineConfig({
     setupFiles: ['./src/shared/test/setup.ts'],
     restoreMocks: true,
   },
-})
+}))
