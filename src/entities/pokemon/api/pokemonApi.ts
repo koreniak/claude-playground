@@ -7,7 +7,6 @@ import type {
   PokemonDetailResponse,
   PokemonIndexEntry,
   PokemonListResponse,
-  PokemonPage,
   PokemonProfile,
   PokemonSpeciesResponse,
   PokemonStat,
@@ -149,25 +148,6 @@ export async function fetchPokemonDetails(
   return details.map(toPokemon)
 }
 
-/** Loads one page of the catalog: the list, then each Pokémon's details in parallel. */
-export async function fetchPokemonPage(
-  offset: number,
-  limit: number = PAGE_SIZE,
-  signal?: AbortSignal,
-): Promise<PokemonPage> {
-  const list = await getJson<PokemonListResponse>(
-    `${POKEAPI_BASE_URL}/pokemon?limit=${limit}&offset=${offset}`,
-    signal,
-  )
-
-  const items = await fetchPokemonDetails(
-    list.results.map((entry) => entry.name),
-    signal,
-  )
-
-  return { items, hasMore: list.next !== null }
-}
-
 /** Loads the name and number of every Pokémon in one request. */
 export async function fetchPokemonIndex(signal?: AbortSignal): Promise<PokemonIndexEntry[]> {
   const list = await getJson<PokemonListResponse>(
@@ -179,4 +159,24 @@ export async function fetchPokemonIndex(signal?: AbortSignal): Promise<PokemonIn
     const id = ID_IN_URL.exec(entry.url)
     return id ? [{ id: Number(id[1]), name: entry.name }] : []
   })
+}
+
+// The full list is the same for the catalog and every search, so it is loaded once per page visit.
+let indexPromise: Promise<PokemonIndexEntry[]> | null = null
+
+/** The full list of names and numbers, loaded once and shared. */
+export function loadPokemonIndex(): Promise<PokemonIndexEntry[]> {
+  if (!indexPromise) {
+    // No abort signal: other callers may share this request.
+    indexPromise = fetchPokemonIndex().catch((error: unknown) => {
+      indexPromise = null // let the next caller try again
+      throw error
+    })
+  }
+  return indexPromise
+}
+
+/** Test-only: forget the loaded list of names. */
+export function resetPokemonIndex() {
+  indexPromise = null
 }

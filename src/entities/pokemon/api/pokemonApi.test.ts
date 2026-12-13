@@ -1,11 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/shared/api'
 
 import {
+  fetchPokemonDetails,
   fetchPokemonIndex,
-  fetchPokemonPage,
   fetchPokemonProfile,
+  loadPokemonIndex,
+  resetPokemonIndex,
   toPokemon,
   toPokemonProfile,
 } from './pokemonApi'
@@ -29,20 +31,44 @@ describe('toPokemon', () => {
   })
 })
 
-describe('fetchPokemonPage', () => {
-  it('loads the list and the details of each Pokémon', async () => {
+describe('loadPokemonIndex', () => {
+  afterEach(() => resetPokemonIndex())
+
+  it('loads the full list once and shares it', async () => {
+    const fetchMock = vi.fn(fakePokeApi(30))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const [first, second] = await Promise.all([loadPokemonIndex(), loadPokemonIndex()])
+
+    expect(first).toHaveLength(30)
+    expect(second).toBe(first)
+    expect(await loadPokemonIndex()).toBe(first)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('loads again after a failed request', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response('', { status: 500 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(loadPokemonIndex()).rejects.toThrow(/HTTP 500/)
+
+    fetchMock.mockImplementation(fakePokeApi(30))
+    expect(await loadPokemonIndex()).toHaveLength(30)
+  })
+})
+
+describe('fetchPokemonDetails', () => {
+  it('loads the details of each Pokémon in the given order', async () => {
     vi.stubGlobal('fetch', vi.fn(fakePokeApi(30)))
 
-    const page = await fetchPokemonPage(24, 24)
+    const items = await fetchPokemonDetails(['pokemon-27', 'pokemon-3'])
 
-    expect(page.items.map((pokemon) => pokemon.id)).toEqual([25, 26, 27, 28, 29, 30])
-    expect(page.hasMore).toBe(false)
+    expect(items.map((pokemon) => pokemon.id)).toEqual([27, 3])
   })
 
   it('throws a readable ApiError on a non-OK status', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('oops', { status: 503 })))
 
-    const error = await fetchPokemonPage(0).catch((caught: unknown) => caught)
+    const error = await fetchPokemonDetails(['pokemon-1']).catch((caught: unknown) => caught)
 
     expect(error).toBeInstanceOf(ApiError)
     expect((error as ApiError).status).toBe(503)
@@ -52,7 +78,7 @@ describe('fetchPokemonPage', () => {
   it('throws a readable ApiError on a network failure', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
 
-    await expect(fetchPokemonPage(0)).rejects.toThrow(/Can't reach PokéAPI/)
+    await expect(fetchPokemonDetails(['pokemon-1'])).rejects.toThrow(/Can't reach PokéAPI/)
   })
 })
 

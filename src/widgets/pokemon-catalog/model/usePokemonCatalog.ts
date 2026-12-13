@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { fetchPokemonPage, type Pokemon } from '@/entities/pokemon'
+import {
+  DEFAULT_SORT,
+  fetchPokemonDetails,
+  loadPokemonIndex,
+  PAGE_SIZE,
+  sortPokemonIndex,
+  type Pokemon,
+  type PokemonIndexEntry,
+  type PokemonSort,
+} from '@/entities/pokemon'
 import { ApiError, isAbortError } from '@/shared/api'
 
 export type CatalogStatus = 'loading' | 'success' | 'error'
@@ -12,6 +21,8 @@ export interface PokemonCatalog {
   isLoadingMore: boolean
   loadMoreError: string | null
   hasMore: boolean
+  /** Number of Pokémon in PokéAPI; 0 until the first page has loaded. */
+  total: number
   /** Loads the next page; returns false when it did not start, e.g. a load is running. */
   loadMore: () => boolean
   retry: () => void
@@ -22,14 +33,20 @@ function toMessage(error: unknown): string {
   return 'Something went wrong while loading Pokémon. Please try again.'
 }
 
-export function usePokemonCatalog(): PokemonCatalog {
+/**
+ * The catalog in the given order, 24 Pokémon at a time. PokéAPI cannot sort, so the full list
+ * of names and numbers is sorted here, and the details are loaded page by page in that order.
+ */
+export function usePokemonCatalog(sort: PokemonSort = DEFAULT_SORT): PokemonCatalog {
   const [items, setItems] = useState<Pokemon[]>([])
+  const [order, setOrder] = useState<PokemonIndexEntry[]>([])
   const [status, setStatus] = useState<CatalogStatus>('loading')
   const [error, setError] = useState<string | null>(null)
   const [isLoadingMore, setIsLoadingMore] = useState(false)
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null)
-  const [hasMore, setHasMore] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  // The order the state belongs to; a new order shows the loading state until its first page.
+  const [loadedSort, setLoadedSort] = useState(sort)
 
   const controllerRef = useRef<AbortController | null>(null)
 
@@ -40,17 +57,37 @@ export function usePokemonCatalog(): PokemonCatalog {
     return controller
   }, [])
 
-  // First page; runs again when `retry` bumps `attempt`.
+  // A new order starts again from its first page. Updated during render, as React recommends
+  // for state that follows a changing input.
+  if (loadedSort !== sort) {
+    setLoadedSort(sort)
+    setItems([])
+    setOrder([])
+    setError(null)
+    setStatus('loading')
+    setIsLoadingMore(false)
+    setLoadMoreError(null)
+  }
+
+  // First page; runs again when the order changes or `retry` bumps `attempt`.
   // A cancelled request must never change state, whatever it resolves or rejects with,
   // so each handler checks `signal.aborted` instead of trusting the error type alone.
   useEffect(() => {
     const controller = startRequest()
 
-    fetchPokemonPage(0, undefined, controller.signal)
-      .then((page) => {
-        if (controller.signal.aborted) return
-        setItems(page.items)
-        setHasMore(page.hasMore)
+    loadPokemonIndex()
+      .then((index) => {
+        if (controller.signal.aborted) return null
+        const sorted = sortPokemonIndex(index, sort)
+        return fetchPokemonDetails(
+          sorted.slice(0, PAGE_SIZE).map((entry) => entry.name),
+          controller.signal,
+        ).then((page) => ({ sorted, page }))
+      })
+      .then((result) => {
+        if (!result || controller.signal.aborted) return
+        setOrder(result.sorted)
+        setItems(result.page)
         setStatus('success')
       })
       .catch((caught: unknown) => {
@@ -60,7 +97,7 @@ export function usePokemonCatalog(): PokemonCatalog {
       })
 
     return () => controller.abort()
-  }, [attempt, startRequest])
+  }, [sort, attempt, startRequest])
 
   const retry = useCallback(() => {
     setError(null)
@@ -69,16 +106,19 @@ export function usePokemonCatalog(): PokemonCatalog {
   }, [])
 
   const loadMore = useCallback((): boolean => {
-    if (isLoadingMore) return false
+    if (isLoadingMore || status !== 'success') return false
     const controller = startRequest()
     setIsLoadingMore(true)
     setLoadMoreError(null)
 
-    fetchPokemonPage(items.length, undefined, controller.signal)
+    const next = order.slice(items.length, items.length + PAGE_SIZE)
+    fetchPokemonDetails(
+      next.map((entry) => entry.name),
+      controller.signal,
+    )
       .then((page) => {
         if (controller.signal.aborted) return
-        setItems((current) => [...current, ...page.items])
-        setHasMore(page.hasMore)
+        setItems((current) => [...current, ...page])
         setIsLoadingMore(false)
       })
       .catch((caught: unknown) => {
@@ -87,7 +127,7 @@ export function usePokemonCatalog(): PokemonCatalog {
         setIsLoadingMore(false)
       })
     return true
-  }, [isLoadingMore, items.length, startRequest])
+  }, [isLoadingMore, status, order, items.length, startRequest])
 
   // Cancel any request still running when the page unmounts.
   useEffect(() => () => controllerRef.current?.abort(), [])
@@ -98,7 +138,8 @@ export function usePokemonCatalog(): PokemonCatalog {
     error,
     isLoadingMore,
     loadMoreError,
-    hasMore,
+    hasMore: status === 'success' && items.length < order.length,
+    total: order.length,
     loadMore,
     retry,
   }
