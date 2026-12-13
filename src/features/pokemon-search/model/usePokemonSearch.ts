@@ -82,11 +82,15 @@ export function usePokemonSearch(query: string): PokemonSearch {
   const [attempt, setAttempt] = useState(0)
   // Search and "Load more" have their own controllers, so neither cancels the other.
   const loadMoreControllerRef = useRef<AbortController | null>(null)
+  // The latest state, for loadMore and the search effect. It changes together with the state,
+  // not in an effect after the render: a "Load more" right after the previous one has
+  // rendered its cards must not see the old isLoadingMore: true.
   const stateRef = useRef(state)
 
-  useEffect(() => {
-    stateRef.current = state
-  }, [state])
+  const applyState = useCallback((change: (current: SearchState) => SearchState) => {
+    stateRef.current = change(stateRef.current)
+    setState(stateRef.current)
+  }, [])
 
   // A new query, or leaving the page, makes a running "Load more" useless.
   useEffect(() => () => loadMoreControllerRef.current?.abort(), [needle])
@@ -111,11 +115,11 @@ export function usePokemonSearch(query: string): PokemonSearch {
         .then((result) => {
           // A cancelled search must never change state.
           if (!result || controller.signal.aborted) return
-          setState({ ...EMPTY, query: needle, ...result })
+          applyState(() => ({ ...EMPTY, query: needle, ...result }))
         })
         .catch((caught: unknown) => {
           if (controller.signal.aborted || isAbortError(caught)) return
-          setState({ ...EMPTY, query: needle, status: 'error', error: toMessage(caught) })
+          applyState(() => ({ ...EMPTY, query: needle, status: 'error', error: toMessage(caught) }))
         })
     }, SEARCH_DELAY_MS)
 
@@ -123,13 +127,13 @@ export function usePokemonSearch(query: string): PokemonSearch {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [needle, attempt])
+  }, [needle, attempt, applyState])
 
   const retry = useCallback(() => {
     // Results for no query make the current query count as still loading.
-    setState(EMPTY)
+    applyState(() => EMPTY)
     setAttempt((value) => value + 1)
-  }, [])
+  }, [applyState])
 
   const loadMore = useCallback((): boolean => {
     const shown = stateRef.current
@@ -140,7 +144,7 @@ export function usePokemonSearch(query: string): PokemonSearch {
     const next = shown.matches.slice(shown.items.length, shown.items.length + PAGE_SIZE)
     // Every update below applies only while the results still belong to this query.
     const update = (change: (current: SearchState) => SearchState) =>
-      setState((current) => (current.query === shown.query ? change(current) : current))
+      applyState((current) => (current.query === shown.query ? change(current) : current))
 
     update((current) => ({ ...current, isLoadingMore: true, loadMoreError: null }))
 
@@ -169,7 +173,7 @@ export function usePokemonSearch(query: string): PokemonSearch {
         }))
       })
     return true
-  }, [needle])
+  }, [needle, applyState])
 
   // While the results belong to an older query, the new search is still loading.
   const status: SearchStatus =

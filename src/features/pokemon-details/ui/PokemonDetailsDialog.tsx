@@ -169,9 +169,10 @@ function DialogBody({
   // On the last loaded card, Next loads more cards first, then moves on.
   const canLoadNext = index >= 0 && !next && hasMore
 
-  // The Pokémon whose Next is waiting for more cards, and whether that load has started.
+  // The Pokémon whose Next is waiting for more cards. Next waits only for a load it knows is
+  // running (see goNext), so it does not need to see isLoadingMore turn true: a load that
+  // starts and fails within one render must still end the wait.
   const [waitingFrom, setWaitingFrom] = useState<number | null>(null)
-  const loadStartedRef = useRef(false)
   const isWaiting = waitingFrom === id
 
   useEffect(() => {
@@ -184,9 +185,7 @@ function DialogBody({
       setWaitingFrom(null)
       setDirection(1)
       onSelect(next.id)
-    } else if (isLoadingMore) {
-      loadStartedRef.current = true
-    } else if (loadStartedRef.current) {
+    } else if (!isLoadingMore) {
       // The load ended without a new card (it failed): stop waiting, Next stays available.
       setWaitingFrom(null)
     }
@@ -215,10 +214,7 @@ function DialogBody({
       // Wait only for a load that started now or was already running; otherwise Next would
       // keep its spinner with nothing to wait for.
       const started = onLoadMore()
-      if (started || isLoadingMore) {
-        loadStartedRef.current = false
-        setWaitingFrom(id)
-      }
+      if (started || isLoadingMore) setWaitingFrom(id)
     }
   }
 

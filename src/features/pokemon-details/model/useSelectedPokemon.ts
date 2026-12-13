@@ -64,13 +64,16 @@ export function useSelectedPokemon(): SelectedPokemon {
 
   const select = useCallback(
     (id: number) => {
+      // After a close, the entry is on its way out: replacing it would put a Pokémon the user
+      // did not pick behind Forward (e.g. a Next that waited for more cards and ended late).
+      if (closedKeyRef.current === location.key) return
       navigate(withPokemon(id), {
         replace: true,
         state: openedFromCard ? OPENED_FROM_CARD : null,
         preventScrollReset: true,
       })
     },
-    [navigate, withPokemon, openedFromCard],
+    [navigate, withPokemon, openedFromCard, location.key],
   )
 
   const close = useCallback(() => {
