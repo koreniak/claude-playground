@@ -12,7 +12,8 @@ export interface PokemonCatalog {
   isLoadingMore: boolean
   loadMoreError: string | null
   hasMore: boolean
-  loadMore: () => void
+  /** Loads the next page; returns false when it did not start, e.g. a load is running. */
+  loadMore: () => boolean
   retry: () => void
 }
 
@@ -67,8 +68,8 @@ export function usePokemonCatalog(): PokemonCatalog {
     setAttempt((value) => value + 1)
   }, [])
 
-  const loadMore = useCallback(() => {
-    if (isLoadingMore) return
+  const loadMore = useCallback((): boolean => {
+    if (isLoadingMore) return false
     const controller = startRequest()
     setIsLoadingMore(true)
     setLoadMoreError(null)
@@ -85,6 +86,7 @@ export function usePokemonCatalog(): PokemonCatalog {
         setLoadMoreError(toMessage(caught))
         setIsLoadingMore(false)
       })
+    return true
   }, [isLoadingMore, items.length, startRequest])
 
   // Cancel any request still running when the page unmounts.

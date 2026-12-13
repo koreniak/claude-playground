@@ -1,12 +1,23 @@
 import { StrictMode } from 'react'
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { fakePokeApi } from '@/entities/pokemon/testing'
+import { fakePokeApi, makeDetail } from '@/entities/pokemon/testing'
+import { resetPokemonProfiles } from '@/features/pokemon-details/testing'
 import { resetPokemonIndex, SEARCH_DELAY_MS } from '@/features/pokemon-search/testing'
 
 import { PokemonCatalog } from './PokemonCatalog'
+
+/** The browser's Forward button. */
+function ForwardButton() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(1)}>
+      Forward
+    </button>
+  )
+}
 
 /** Shows the current address, so tests can check the `?q=` part. */
 function LocationProbe() {
@@ -26,6 +37,7 @@ function renderCatalog(path = '/pokemon') {
 afterEach(() => {
   vi.unstubAllGlobals()
   resetPokemonIndex()
+  resetPokemonProfiles()
 })
 
 describe('PokemonCatalog', () => {
@@ -340,5 +352,393 @@ describe('PokemonCatalog search when the user goes back to an earlier query', ()
     expect(button).toBeEnabled()
     fireEvent.click(button)
     expect(await screen.findByText('Showing 48 of 111 matches')).toBeInTheDocument()
+  })
+})
+
+describe('PokemonCatalog details dialog', () => {
+  const dialog = () => screen.getByRole('dialog')
+  const location = () => screen.getByTestId('location')
+
+  async function openFromCard(name: string) {
+    const button = await screen.findByRole('button', { name })
+    button.focus()
+    fireEvent.click(button)
+    await within(await screen.findByRole('dialog')).findByRole('heading', { name, level: 2 })
+    return button
+  }
+
+  async function expectClosed() {
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  }
+
+  it('opens on a card click and shows only the values PokéAPI has', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog()
+
+    await openFromCard('Pokemon 1')
+
+    const details = within(dialog())
+    expect(location()).toHaveTextContent('/pokemon?pokemon=1')
+    expect(details.getByRole('img', { name: 'Pokemon 1' })).toHaveAttribute('src', 'https://img.test/art/1.png')
+    expect(details.getByText('#001')).toBeInTheDocument()
+    expect(details.getByText('Test Pokémon')).toBeInTheDocument()
+    expect(details.getByRole('list', { name: 'Types' })).toHaveTextContent('fireflying')
+    expect(details.getByText('0.7 m')).toBeInTheDocument()
+    expect(details.getByText('6.9 kg')).toBeInTheDocument()
+    expect(details.getByText('Newest entry about pokemon 1.')).toBeInTheDocument()
+    expect(details.getByText('Sp. Atk')).toBeInTheDocument()
+    expect(details.getByText('159')).toBeInTheDocument() // total of 45 + 49 + 65
+    expect(details.getByText('Overgrow')).toBeInTheDocument()
+    expect(details.getByText(/Chlorophyll/)).toHaveTextContent('Chlorophyll· Hidden')
+    expect(dialog().textContent).not.toMatch(/undefined|null|NaN/)
+  })
+
+  it('leaves out the sections PokéAPI has no data for', async () => {
+    const api = fakePokeApi(100)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('pokemon-species')) return new Response('', { status: 500 })
+        if (String(input).endsWith('/pokemon/2')) {
+          return Response.json({ ...makeDetail(2), height: null, weight: 0, stats: [], abilities: [] })
+        }
+        return api(input)
+      }),
+    )
+    renderCatalog()
+
+    await openFromCard('Pokemon 2')
+
+    const text = dialog().textContent
+    for (const missing of ['Height', 'Weight', 'Base stats', 'Abilities', 'Total', 'Pokémon.']) {
+      expect(text).not.toContain(missing)
+    }
+    expect(text).not.toMatch(/undefined|null|NaN/)
+  })
+
+  it('closes with Escape and returns focus to the card', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog()
+    const card = await openFromCard('Pokemon 1')
+
+    fireEvent.keyDown(dialog(), { key: 'Escape' })
+
+    await expectClosed()
+    expect(location()).toHaveTextContent(/^\/pokemon$/)
+    // Radix moves focus on unmount in a timeout.
+    await vi.waitFor(() => expect(card).toHaveFocus())
+  })
+
+  it('closes with the close button', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog()
+    await openFromCard('Pokemon 1')
+
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }))
+
+    await expectClosed()
+    expect(location()).toHaveTextContent(/^\/pokemon$/)
+  })
+
+  it('closes on a click on the backdrop', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog()
+    await openFromCard('Pokemon 1')
+
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]')
+    expect(overlay).not.toBeNull()
+    fireEvent.pointerDown(overlay!)
+    fireEvent.click(overlay!)
+
+    await expectClosed()
+    expect(location()).toHaveTextContent(/^\/pokemon$/)
+  })
+
+  it('moves to the neighbouring cards with Previous, Next and the arrow keys', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog()
+    await openFromCard('Pokemon 1')
+
+    expect(within(dialog()).getByRole('button', { name: 'Previous' })).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Next: Pokemon 2' }))
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 2', level: 2 })
+    expect(location()).toHaveTextContent('/pokemon?pokemon=2')
+
+    fireEvent.keyDown(within(dialog()).getByRole('heading', { name: 'Pokemon 2', level: 2 }), { key: 'ArrowRight' })
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 3', level: 2 })
+
+    fireEvent.keyDown(dialog().firstElementChild!, { key: 'ArrowLeft' })
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 2', level: 2 })
+
+    // Neighbours replace the entry, so one close goes back to the catalog.
+    fireEvent.keyDown(dialog(), { key: 'Escape' })
+    await expectClosed()
+    expect(location()).toHaveTextContent(/^\/pokemon$/)
+  })
+
+  it('opens from a link, without Previous and Next for a Pokémon outside the grid', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog('/pokemon?pokemon=50')
+
+    await within(await screen.findByRole('dialog')).findByRole('heading', { name: 'Pokemon 50', level: 2 })
+    expect(within(dialog()).queryByRole('button', { name: /Next/ })).not.toBeInTheDocument()
+
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Close' }))
+    await expectClosed()
+    expect(location()).toHaveTextContent(/^\/pokemon$/)
+  })
+
+  it('ignores an invalid number in the address', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog('/pokemon?pokemon=abc')
+
+    await screen.findAllByTestId('pokemon-card')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the search query when the dialog opens and closes', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog('/pokemon?q=pokemon+5')
+    const searchBox = screen.getByRole('searchbox', { name: 'Search Pokémon by name or number' })
+
+    await openFromCard('Pokemon 50')
+    expect(location()).toHaveTextContent('/pokemon?q=pokemon+5&pokemon=50')
+    // Previous and Next move through the search results, not the catalog.
+    expect(within(dialog()).getByRole('button', { name: 'Previous: Pokemon 5' })).toBeEnabled()
+
+    fireEvent.keyDown(dialog(), { key: 'Escape' })
+    await expectClosed()
+    expect(location()).toHaveTextContent('/pokemon?q=pokemon+5')
+    expect(searchBox).toHaveValue('pokemon 5')
+    expect(screen.getAllByTestId('pokemon-card')).toHaveLength(11)
+  })
+
+  it('goes back only once when the dialog is closed twice in a row', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    render(
+      <MemoryRouter initialEntries={['/', '/pokemon']} initialIndex={1}>
+        <PokemonCatalog />
+        <LocationProbe />
+      </MemoryRouter>,
+    )
+    await openFromCard('Pokemon 1')
+    const close = within(dialog()).getByRole('button', { name: 'Close' })
+
+    // A double click: the second close lands before the address has changed.
+    act(() => {
+      close.click()
+      close.click()
+    })
+
+    await expectClosed()
+    expect(location()).toHaveTextContent(/^\/pokemon$/)
+  })
+
+  it('closes again after Forward reopens the dialog', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    render(
+      <MemoryRouter initialEntries={['/pokemon']}>
+        <PokemonCatalog />
+        <LocationProbe />
+        <ForwardButton />
+      </MemoryRouter>,
+    )
+    await openFromCard('Pokemon 1')
+    fireEvent.keyDown(dialog(), { key: 'Escape' })
+    await expectClosed()
+
+    // Forward lands on the same history entry the first close left.
+    fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
+    await within(await screen.findByRole('dialog')).findByRole('heading', { name: 'Pokemon 1', level: 2 })
+
+    fireEvent.keyDown(dialog(), { key: 'Escape' })
+    await expectClosed()
+    expect(location()).toHaveTextContent(/^\/pokemon$/)
+  })
+
+  it('keeps keyboard focus in the dialog when Previous reaches the first card', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog()
+    await openFromCard('Pokemon 2')
+
+    const previous = within(dialog()).getByRole('button', { name: 'Previous: Pokemon 1' })
+    previous.focus()
+    fireEvent.click(previous)
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 1', level: 2 })
+
+    // A disabled button would lose focus to <body>, outside the dialog and its arrow keys.
+    const first = within(dialog()).getByRole('button', { name: 'Previous' })
+    expect(first).toHaveAttribute('aria-disabled', 'true')
+    expect(first).not.toBeDisabled()
+    expect(first).toHaveFocus()
+
+    fireEvent.click(first) // does nothing at the first card
+    expect(location()).toHaveTextContent('/pokemon?pokemon=1')
+
+    fireEvent.keyDown(first, { key: 'ArrowRight' })
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 2', level: 2 })
+  })
+
+  it('loads the description again after a failed species request', async () => {
+    const api = fakePokeApi(100)
+    let speciesFails = true
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        speciesFails && String(input).includes('pokemon-species')
+          ? new Response('', { status: 500 })
+          : api(input),
+      ),
+    )
+    renderCatalog()
+
+    await openFromCard('Pokemon 1')
+    expect(within(dialog()).queryByText('Newest entry about pokemon 1.')).not.toBeInTheDocument()
+    fireEvent.keyDown(dialog(), { key: 'Escape' })
+    await expectClosed()
+
+    speciesFails = false
+    await openFromCard('Pokemon 1')
+
+    expect(await within(dialog()).findByText('Newest entry about pokemon 1.')).toBeInTheDocument()
+  })
+
+  it('says a Pokémon does not exist, without a "Try again" that cannot help', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog('/pokemon?pokemon=999')
+
+    const alert = await within(await screen.findByRole('dialog')).findByRole('alert')
+    expect(alert).toHaveTextContent('Pokémon not found')
+    expect(alert).toHaveTextContent('PokéAPI has no Pokémon #999.')
+    expect(within(alert).queryByRole('button', { name: /try again/i })).not.toBeInTheDocument()
+  })
+
+  it('leaves arrow keys with a modifier, such as Alt+Left for Back, to the browser', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog()
+    await openFromCard('Pokemon 2')
+    const heading = within(dialog()).getByRole('heading', { name: 'Pokemon 2', level: 2 })
+
+    for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+      fireEvent.keyDown(heading, { key: 'ArrowLeft', [modifier]: true })
+    }
+
+    expect(location()).toHaveTextContent('/pokemon?pokemon=2')
+    expect(within(dialog()).getByRole('heading', { name: 'Pokemon 2', level: 2 })).toBeInTheDocument()
+  })
+
+  it('loads more cards when Next is pressed on the last loaded card', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(30)))
+    renderCatalog()
+    await openFromCard('Pokemon 24')
+
+    const next = within(dialog()).getByRole('button', { name: 'Next' })
+    expect(next).toHaveAttribute('aria-disabled', 'false')
+    fireEvent.click(next)
+
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 25', level: 2 })
+    expect(location()).toHaveTextContent('/pokemon?pokemon=25')
+    expect(screen.getAllByTestId('pokemon-card')).toHaveLength(30)
+  })
+
+  it('moves with the arrow keys when the dialog itself has focus, e.g. after a click on it', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog()
+    await openFromCard('Pokemon 1')
+
+    // A click on the artwork or the text moves focus to the dialog container.
+    dialog().focus()
+    expect(dialog()).toHaveFocus()
+    fireEvent.keyDown(dialog(), { key: 'ArrowRight' })
+
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 2', level: 2 })
+  })
+
+  it('forgets a pending Next once the user moves to another Pokémon', async () => {
+    const api = fakePokeApi(30)
+    let releaseSecondPage = () => {}
+    const secondPage = new Promise<void>((resolve) => {
+      releaseSecondPage = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes('offset=24')) await secondPage
+        return api(input)
+      }),
+    )
+    renderCatalog()
+    await openFromCard('Pokemon 24')
+
+    // Next on the last loaded card starts loading more; Previous leaves before it ends.
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Next' }))
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Previous: Pokemon 23' }))
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 23', level: 2 })
+
+    releaseSecondPage()
+    await vi.waitFor(() => expect(screen.getAllByTestId('pokemon-card')).toHaveLength(30))
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Next: Pokemon 24' }))
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 24', level: 2 })
+
+    // Give a wrong jump to 25 the time to happen.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(location()).toHaveTextContent('/pokemon?pokemon=24')
+    expect(within(dialog()).getByRole('heading', { name: 'Pokemon 24', level: 2 })).toBeInTheDocument()
+  })
+
+  it('shows in the dialog that Next could not load more, and retries on the next press', async () => {
+    const api = fakePokeApi(30)
+    let pageFails = true
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        pageFails && String(input).includes('offset=24')
+          ? new Response('', { status: 500 })
+          : api(input),
+      ),
+    )
+    renderCatalog()
+    await openFromCard('Pokemon 24')
+
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Next' }))
+
+    const alert = await within(dialog()).findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't load more Pokémon")
+    const next = within(dialog()).getByRole('button', { name: 'Next' })
+    expect(next).toHaveAttribute('aria-disabled', 'false')
+    expect(next).not.toHaveAttribute('aria-busy', 'true')
+
+    pageFails = false
+    fireEvent.click(next)
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 25', level: 2 })
+    expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps Next inactive on the very last Pokémon', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(24)))
+    renderCatalog()
+    await openFromCard('Pokemon 24')
+
+    expect(within(dialog()).getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('shows an error when the details fail to load, and recovers on retry', async () => {
+    const fetchMock = vi.fn<typeof fetch>(fakePokeApi(100))
+    vi.stubGlobal('fetch', fetchMock)
+    renderCatalog()
+    const button = await screen.findByRole('button', { name: 'Pokemon 1' })
+
+    fetchMock.mockImplementation(async () => Promise.reject(new TypeError('Failed to fetch')))
+    fireEvent.click(button)
+
+    const alert = await within(await screen.findByRole('dialog')).findByRole('alert')
+    expect(alert).toHaveTextContent("Couldn't load Pokémon details")
+    expect(alert).toHaveTextContent("Can't reach PokéAPI")
+
+    fetchMock.mockImplementation(fakePokeApi(100))
+    fireEvent.click(within(alert).getByRole('button', { name: /try again/i }))
+
+    await within(dialog()).findByRole('heading', { name: 'Pokemon 1', level: 2 })
+    expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument()
   })
 })

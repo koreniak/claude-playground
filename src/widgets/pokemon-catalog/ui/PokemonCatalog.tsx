@@ -1,4 +1,5 @@
-import { PAGE_SIZE, PokemonGrid, PokemonGridSkeleton } from '@/entities/pokemon'
+import { PAGE_SIZE, PokemonGrid, PokemonGridSkeleton, type Pokemon } from '@/entities/pokemon'
+import { PokemonDetailsDialog, useSelectedPokemon } from '@/features/pokemon-details'
 import {
   NoSearchResults,
   PokemonSearch,
@@ -20,6 +21,10 @@ export function PokemonCatalog() {
   const catalog = usePokemonCatalog()
   const [query, setQuery] = useSearchQuery()
   const search = usePokemonSearch(query)
+  const { open } = useSelectedPokemon()
+  const onSelect = (pokemon: Pokemon) => open(pokemon.id)
+  // The cards on screen: the catalog, or the search results.
+  const grid = search.status === 'idle' ? catalog : search
 
   return (
     <div className="space-y-6">
@@ -31,10 +36,23 @@ export function PokemonCatalog() {
         matchCount={search.matchCount}
       />
       {search.status === 'idle' ? (
-        <CatalogContent catalog={catalog} />
+        <CatalogContent catalog={catalog} onSelect={onSelect} />
       ) : (
-        <SearchResults search={search} query={query} onClearSearch={() => setQuery('')} />
+        <SearchResults
+          search={search}
+          query={query}
+          onClearSearch={() => setQuery('')}
+          onSelect={onSelect}
+        />
       )}
+      {/* Previous and Next move through the cards on screen, and load more at the end. */}
+      <PokemonDetailsDialog
+        items={grid.items}
+        hasMore={grid.hasMore}
+        isLoadingMore={grid.isLoadingMore}
+        loadMoreError={grid.loadMoreError}
+        onLoadMore={grid.loadMore}
+      />
     </div>
   )
 }
@@ -48,7 +66,12 @@ function LoadingState({ label }: { label: string }) {
   )
 }
 
-function CatalogContent({ catalog }: { catalog: CatalogState }) {
+interface CatalogContentProps {
+  catalog: CatalogState
+  onSelect: (pokemon: Pokemon) => void
+}
+
+function CatalogContent({ catalog, onSelect }: CatalogContentProps) {
   if (catalog.status === 'loading') return <LoadingState label="Loading Pokémon…" />
 
   if (catalog.status === 'error') {
@@ -65,7 +88,7 @@ function CatalogContent({ catalog }: { catalog: CatalogState }) {
 
   return (
     <div className="space-y-10">
-      <PokemonGrid items={catalog.items} />
+      <PokemonGrid items={catalog.items} onSelect={onSelect} />
       <LoadMoreControls
         hasMore={catalog.hasMore}
         isLoading={catalog.isLoadingMore}
@@ -81,9 +104,10 @@ interface SearchResultsProps {
   search: PokemonSearchState
   query: string
   onClearSearch: () => void
+  onSelect: (pokemon: Pokemon) => void
 }
 
-function SearchResults({ search, query, onClearSearch }: SearchResultsProps) {
+function SearchResults({ search, query, onClearSearch, onSelect }: SearchResultsProps) {
   if (search.status === 'loading') return <LoadingState label="Searching Pokémon…" />
 
   if (search.status === 'error') {
@@ -104,7 +128,7 @@ function SearchResults({ search, query, onClearSearch }: SearchResultsProps) {
 
   return (
     <div className="space-y-10">
-      <PokemonGrid items={search.items} />
+      <PokemonGrid items={search.items} onSelect={onSelect} />
       <LoadMoreControls
         hasMore={search.hasMore}
         isLoading={search.isLoadingMore}

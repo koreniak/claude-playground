@@ -24,7 +24,8 @@ export interface PokemonSearch {
   hasMore: boolean
   isLoadingMore: boolean
   loadMoreError: string | null
-  loadMore: () => void
+  /** Loads the next results; returns false when it did not start, e.g. a load is running. */
+  loadMore: () => boolean
   retry: () => void
 }
 
@@ -130,9 +131,9 @@ export function usePokemonSearch(query: string): PokemonSearch {
     setAttempt((value) => value + 1)
   }, [])
 
-  const loadMore = useCallback(() => {
+  const loadMore = useCallback((): boolean => {
     const shown = stateRef.current
-    if (shown.query !== needle || shown.status !== 'success' || shown.isLoadingMore) return
+    if (shown.query !== needle || shown.status !== 'success' || shown.isLoadingMore) return false
 
     const controller = new AbortController()
     loadMoreControllerRef.current = controller
@@ -167,6 +168,7 @@ export function usePokemonSearch(query: string): PokemonSearch {
           loadMoreError: toMessage(caught),
         }))
       })
+    return true
   }, [needle])
 
   // While the results belong to an older query, the new search is still loading.
