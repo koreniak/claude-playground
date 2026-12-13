@@ -7,13 +7,18 @@ Live site: https://koreniak.github.io/claude-playground/
 ## Features
 
 - **Catalog**: cards with official artwork, number, name and primary type, 24 at a time,
-  with "Load more". Loading skeletons and clear error messages with "Try again".
+  with "Load more" and a "Showing X of Y Pokémon" counter. Long names end with "…" and show
+  in full on hover. Loading skeletons and clear error messages with "Try again".
+- **Sorting** of the whole catalog and of search results: lowest or highest number, name A–Z or
+  Z–A. PokéAPI cannot sort, so the full list of names is sorted in the browser. In number order,
+  alternate forms (Mega, Gmax, regional; numbers from 10001) come after the Pokédex.
+- **Back to top** button in the bottom-right corner after scrolling down.
 - **Search** across all Pokémon in PokéAPI, not only the loaded cards: by part of the name
   (`char`, `mr mime`) or by number (`25`, `025`, `#25`). Results also come 24 at a time.
 - **Details dialog**: artwork, genus, description, height, weight, base stats and abilities.
   Previous / Next buttons and the ← → keys move between Pokémon; Esc or Back closes it.
 - **Light and dark theme**: follows the system setting until you pick one; the choice is saved.
-- Search text and the open Pokémon live in the address, so links and Back / Forward work.
+- Search text, order and the open Pokémon live in the address, so links and Back / Forward work.
 - Animations respect the system "reduce motion" setting.
 
 ## Stack
@@ -53,10 +58,11 @@ Then open http://localhost:5173.
 | `/`                     | Home: what the site is, and a "Go to Pokémon" button   |
 | `/pokemon`              | The catalog                                            |
 | `/pokemon?q=<text>`     | Search results for `<text>`                            |
+| `/pokemon?sort=<order>` | The catalog in `number-desc`, `name-asc` or `name-desc` order |
 | `/pokemon?pokemon=<id>` | The catalog with the details dialog of Pokémon `<id>`  |
 | any other path          | Redirects to `/`                                       |
 
-`q` and `pokemon` can be combined. On the live site all addresses start with `/claude-playground`.
+`q`, `sort` and `pokemon` can be combined. Without `sort` the order is `number-asc`. On the live site all addresses start with `/claude-playground`.
 
 ## Configuration
 

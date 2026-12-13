@@ -7,20 +7,23 @@ import {
   useSearchQuery,
   type PokemonSearchState,
 } from '@/features/pokemon-search'
+import { PokemonSortSelect, useSortParam } from '@/features/pokemon-sort'
 import { ErrorMessage, LoadingIndicator } from '@/shared/ui'
 
 import { usePokemonCatalog, type PokemonCatalog as CatalogState } from '../model/usePokemonCatalog'
-import { LoadMoreControls } from './LoadMoreControls'
+import { CatalogFooter } from './CatalogFooter'
 
 /**
- * The search field above the Pokémon grid.
+ * The search field and the order above the Pokémon grid.
  * Without a query it shows the catalog; with one, the matches from all of PokéAPI.
+ * Both follow the chosen order.
  */
 export function PokemonCatalog() {
   // The catalog stays loaded while searching, so clearing the query brings it back as it was.
-  const catalog = usePokemonCatalog()
+  const [sort, setSort] = useSortParam()
+  const catalog = usePokemonCatalog(sort)
   const [query, setQuery] = useSearchQuery()
-  const search = usePokemonSearch(query)
+  const search = usePokemonSearch(query, sort)
   const { open } = useSelectedPokemon()
   const onSelect = (pokemon: Pokemon) => open(pokemon.id)
   // The cards on screen: the catalog, or the search results.
@@ -28,13 +31,18 @@ export function PokemonCatalog() {
 
   return (
     <div className="space-y-6">
-      <PokemonSearch
-        query={query}
-        onQueryChange={setQuery}
-        status={search.status}
-        shownCount={search.items.length}
-        matchCount={search.matchCount}
-      />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <div className="min-w-0 flex-1">
+          <PokemonSearch
+            query={query}
+            onQueryChange={setQuery}
+            status={search.status}
+            shownCount={search.items.length}
+            matchCount={search.matchCount}
+          />
+        </div>
+        <PokemonSortSelect value={sort} onChange={setSort} />
+      </div>
       {search.status === 'idle' ? (
         <CatalogContent catalog={catalog} onSelect={onSelect} />
       ) : (
@@ -89,7 +97,11 @@ function CatalogContent({ catalog, onSelect }: CatalogContentProps) {
   return (
     <div className="space-y-10">
       <PokemonGrid items={catalog.items} onSelect={onSelect} />
-      <LoadMoreControls
+      <CatalogFooter
+        shownCount={catalog.items.length}
+        totalCount={catalog.total}
+        noun="Pokémon"
+        announce
         hasMore={catalog.hasMore}
         isLoading={catalog.isLoadingMore}
         error={catalog.loadMoreError}
@@ -129,7 +141,12 @@ function SearchResults({ search, query, onClearSearch, onSelect }: SearchResults
   return (
     <div className="space-y-10">
       <PokemonGrid items={search.items} onSelect={onSelect} />
-      <LoadMoreControls
+      {/* The summary under the search field already announces these numbers. */}
+      <CatalogFooter
+        shownCount={search.items.length}
+        totalCount={search.matchCount}
+        noun={search.matchCount === 1 ? 'match' : 'matches'}
+        announce={false}
         hasMore={search.hasMore}
         isLoading={search.isLoadingMore}
         error={search.loadMoreError}

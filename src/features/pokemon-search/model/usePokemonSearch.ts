@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
+  DEFAULT_SORT,
   fetchPokemonDetails,
-  fetchPokemonIndex,
+  loadPokemonIndex,
   PAGE_SIZE,
+  sortPokemonIndex,
   type Pokemon,
   type PokemonIndexEntry,
+  type PokemonSort,
 } from '@/entities/pokemon'
 import { ApiError, isAbortError } from '@/shared/api'
 
@@ -29,25 +32,6 @@ export interface PokemonSearch {
   retry: () => void
 }
 
-// The full list of names is the same for every search, so it is loaded once per page visit.
-let indexPromise: Promise<PokemonIndexEntry[]> | null = null
-
-function loadIndex(): Promise<PokemonIndexEntry[]> {
-  if (!indexPromise) {
-    // No abort signal: other searches may share this request.
-    indexPromise = fetchPokemonIndex().catch((error: unknown) => {
-      indexPromise = null // let the next search try again
-      throw error
-    })
-  }
-  return indexPromise
-}
-
-/** Test-only: forget the loaded list of names. */
-export function resetPokemonIndex() {
-  indexPromise = null
-}
-
 function toMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message
   return 'Something went wrong while searching. Please try again.'
@@ -56,6 +40,8 @@ function toMessage(error: unknown): string {
 interface SearchState {
   /** The query these results belong to. */
   query: string
+  /** The order of these results. */
+  sort: PokemonSort
   status: 'success' | 'error'
   /** Every match of `query`, so "Load more" always continues the results on screen. */
   matches: PokemonIndexEntry[]
@@ -67,6 +53,7 @@ interface SearchState {
 
 const EMPTY: SearchState = {
   query: '',
+  sort: DEFAULT_SORT,
   status: 'success',
   matches: [],
   items: [],
@@ -75,8 +62,8 @@ const EMPTY: SearchState = {
   loadMoreError: null,
 }
 
-/** Searches every Pokémon in PokéAPI by name or number, 24 results at a time. */
-export function usePokemonSearch(query: string): PokemonSearch {
+/** Searches every Pokémon in PokéAPI by name or number, 24 results at a time, in the given order. */
+export function usePokemonSearch(query: string, sort: PokemonSort = DEFAULT_SORT): PokemonSearch {
   const needle = query.trim()
   const [state, setState] = useState<SearchState>(EMPTY)
   const [attempt, setAttempt] = useState(0)
@@ -92,21 +79,24 @@ export function usePokemonSearch(query: string): PokemonSearch {
     setState(stateRef.current)
   }, [])
 
-  // A new query, or leaving the page, makes a running "Load more" useless.
-  useEffect(() => () => loadMoreControllerRef.current?.abort(), [needle])
+  // A new query or order, or leaving the page, makes a running "Load more" useless.
+  useEffect(() => () => loadMoreControllerRef.current?.abort(), [needle, sort])
 
   useEffect(() => {
     if (needle === '') return
-    // Going back to the query on screen: its results are still valid, no need to search again.
+    // Going back to the query and order on screen: its results are still valid.
     const shown = stateRef.current
-    if (shown.query === needle && shown.status === 'success') return
+    if (shown.query === needle && shown.sort === sort && shown.status === 'success') return
 
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      loadIndex()
+      loadPokemonIndex()
         .then((index) => {
           if (controller.signal.aborted) return null
-          const matches = index.filter((entry) => matchPokemon(entry, needle))
+          const matches = sortPokemonIndex(
+            index.filter((entry) => matchPokemon(entry, needle)),
+            sort,
+          )
           return fetchPokemonDetails(
             matches.slice(0, PAGE_SIZE).map((entry) => entry.name),
             controller.signal,
@@ -115,11 +105,17 @@ export function usePokemonSearch(query: string): PokemonSearch {
         .then((result) => {
           // A cancelled search must never change state.
           if (!result || controller.signal.aborted) return
-          applyState(() => ({ ...EMPTY, query: needle, ...result }))
+          applyState(() => ({ ...EMPTY, query: needle, sort, ...result }))
         })
         .catch((caught: unknown) => {
           if (controller.signal.aborted || isAbortError(caught)) return
-          applyState(() => ({ ...EMPTY, query: needle, status: 'error', error: toMessage(caught) }))
+          applyState(() => ({
+            ...EMPTY,
+            query: needle,
+            sort,
+            status: 'error',
+            error: toMessage(caught),
+          }))
         })
     }, SEARCH_DELAY_MS)
 
@@ -127,7 +123,7 @@ export function usePokemonSearch(query: string): PokemonSearch {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [needle, attempt, applyState])
+  }, [needle, sort, attempt, applyState])
 
   const retry = useCallback(() => {
     // Results for no query make the current query count as still loading.
@@ -137,14 +133,23 @@ export function usePokemonSearch(query: string): PokemonSearch {
 
   const loadMore = useCallback((): boolean => {
     const shown = stateRef.current
-    if (shown.query !== needle || shown.status !== 'success' || shown.isLoadingMore) return false
+    if (
+      shown.query !== needle ||
+      shown.sort !== sort ||
+      shown.status !== 'success' ||
+      shown.isLoadingMore
+    ) {
+      return false
+    }
 
     const controller = new AbortController()
     loadMoreControllerRef.current = controller
     const next = shown.matches.slice(shown.items.length, shown.items.length + PAGE_SIZE)
-    // Every update below applies only while the results still belong to this query.
+    // Every update below applies only while the results still belong to this query and order.
     const update = (change: (current: SearchState) => SearchState) =>
-      applyState((current) => (current.query === shown.query ? change(current) : current))
+      applyState((current) =>
+        current.query === shown.query && current.sort === shown.sort ? change(current) : current,
+      )
 
     update((current) => ({ ...current, isLoadingMore: true, loadMoreError: null }))
 
@@ -173,11 +178,15 @@ export function usePokemonSearch(query: string): PokemonSearch {
         }))
       })
     return true
-  }, [needle, applyState])
+  }, [needle, sort, applyState])
 
-  // While the results belong to an older query, the new search is still loading.
+  // While the results belong to an older query or order, the new search is still loading.
   const status: SearchStatus =
-    needle === '' ? 'idle' : state.query !== needle ? 'loading' : state.status
+    needle === ''
+      ? 'idle'
+      : state.query !== needle || state.sort !== sort
+        ? 'loading'
+        : state.status
   const current = status === 'success' || status === 'error'
 
   return {

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakePokeApi, makeDetail } from '@/entities/pokemon/testing'
 import { resetPokemonProfiles } from '@/features/pokemon-details/testing'
 import { resetPokemonIndex, SEARCH_DELAY_MS } from '@/features/pokemon-search/testing'
+import { useSortParam } from '@/features/pokemon-sort'
 
 import { PokemonCatalog } from './PokemonCatalog'
 
@@ -15,6 +16,32 @@ function ForwardButton() {
   return (
     <button type="button" onClick={() => navigate(1)}>
       Forward
+    </button>
+  )
+}
+
+/** Text queries that skip the counter under the grid, which repeats the search summary. */
+const summaryOnly = { ignore: '[data-testid="grid-counter"], script, style' }
+
+/** A detail request of the catalog or the search, such as `/pokemon/pokemon-25`. */
+const isDetailRequest = (input: unknown) => /\/pokemon\/pokemon-\d+$/.test(String(input))
+
+/** Moves to another order, as a link to `?sort=` would. */
+function SortLink({ sort }: { sort: string }) {
+  const navigate = useNavigate()
+  return (
+    <button type="button" onClick={() => navigate(`/pokemon?sort=${sort}`)}>
+      {`Sort ${sort}`}
+    </button>
+  )
+}
+
+/** Changes the order the way the sort menu does. */
+function SortButton() {
+  const [, setSort] = useSortParam()
+  return (
+    <button type="button" onClick={() => setSort('name-desc')}>
+      Sort by name
     </button>
   )
 }
@@ -104,15 +131,14 @@ describe('PokemonCatalog', () => {
 
 describe('PokemonCatalog with cancelled requests', () => {
   it('ignores a cancelled request that fails late with a non-abort error', async () => {
-    // StrictMode mounts twice: the first request is cancelled and a second one starts.
-    // This fetch ignores the abort signal, so the first request still fails later.
+    // A new order cancels the first page of the old one. This fetch ignores the abort signal,
+    // so the old request still fails later.
     const working = fakePokeApi(100)
-    let calls = 0
+    let sortChanged = false
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async (input) => {
-        calls += 1
-        if (calls === 1) {
+        if (isDetailRequest(input) && !sortChanged) {
           await new Promise((resolve) => setTimeout(resolve, 50))
           throw new TypeError('Failed to fetch')
         }
@@ -122,11 +148,18 @@ describe('PokemonCatalog with cancelled requests', () => {
 
     render(
       <StrictMode>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/pokemon']}>
           <PokemonCatalog />
+          <SortLink sort="name-desc" />
         </MemoryRouter>
       </StrictMode>,
     )
+
+    await vi.waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.some(([input]) => isDetailRequest(input))).toBe(true),
+    )
+    sortChanged = true
+    fireEvent.click(screen.getByRole('button', { name: 'Sort name-desc' }))
 
     expect(await screen.findAllByTestId('pokemon-card')).toHaveLength(24)
     await new Promise((resolve) => setTimeout(resolve, 100))
@@ -162,7 +195,7 @@ describe('PokemonCatalog search across all of PokéAPI', () => {
         ...Array.from({ length: 10 }, (_, i) => `Pokemon 5${i}`),
       ]),
     )
-    expect(screen.getByText('Showing 11 of 11 matches')).toBeInTheDocument()
+    expect(screen.getByText('Showing 11 of 11 matches', summaryOnly)).toBeInTheDocument()
     expect(screen.getByTestId('location')).toHaveTextContent('/pokemon?q=pokemon+5')
   })
 
@@ -172,7 +205,7 @@ describe('PokemonCatalog search across all of PokéAPI', () => {
     fireEvent.change(searchBox(), { target: { value: '#077' } })
 
     await vi.waitFor(() => expect(cardNames()).toEqual(['Pokemon 77']))
-    expect(screen.getByText('Showing 1 of 1 match')).toBeInTheDocument()
+    expect(screen.getByText('Showing 1 of 1 match', summaryOnly)).toBeInTheDocument()
   })
 
   it('shows 24 results at a time and loads the next 24 with "Load more"', async () => {
@@ -181,12 +214,12 @@ describe('PokemonCatalog search across all of PokéAPI', () => {
     fireEvent.change(searchBox(), { target: { value: 'pokemon 1' } })
 
     // 1, 10–19 and 100–199 match.
-    expect(await screen.findByText('Showing 24 of 111 matches')).toBeInTheDocument()
+    expect(await screen.findByText('Showing 24 of 111 matches', summaryOnly)).toBeInTheDocument()
     expect(cardNames()).toHaveLength(24)
 
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
 
-    expect(await screen.findByText('Showing 48 of 111 matches')).toBeInTheDocument()
+    expect(await screen.findByText('Showing 48 of 111 matches', summaryOnly)).toBeInTheDocument()
     expect(cardNames()).toHaveLength(48)
   })
 
@@ -211,8 +244,9 @@ describe('PokemonCatalog search across all of PokéAPI', () => {
   it('shows an error when the search request fails, and recovers on retry', async () => {
     const fetchMock = await renderLoadedCatalog()
     const working = fakePokeApi(100)
+    // The full list is already loaded for the catalog, so the details of the matches fail.
     fetchMock.mockImplementation(async (input) =>
-      isIndexRequest(input) ? new Response('', { status: 500 }) : working(input as RequestInfo),
+      isDetailRequest(input) ? new Response('', { status: 500 }) : working(input as RequestInfo),
     )
 
     fireEvent.change(searchBox(), { target: { value: 'pokemon 5' } })
@@ -230,15 +264,19 @@ describe('PokemonCatalog search across all of PokéAPI', () => {
 
   it(`waits ${SEARCH_DELAY_MS} ms after the last letter, then searches once`, async () => {
     const fetchMock = await renderLoadedCatalog()
-    const indexCalls = () => fetchMock.mock.calls.filter(([input]) => isIndexRequest(input)).length
+    // The catalog has loaded the full list already; a search loads the details of its matches.
+    fetchMock.mockClear()
+    const detailCalls = () => fetchMock.mock.calls.filter(([input]) => isDetailRequest(input)).length
 
     for (const value of ['p', 'po', 'pok', 'poke']) {
       fireEvent.change(searchBox(), { target: { value } })
     }
     await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS - 100))
-    expect(indexCalls()).toBe(0)
+    expect(detailCalls()).toBe(0)
 
-    await vi.waitFor(() => expect(indexCalls()).toBe(1))
+    await vi.waitFor(() => expect(detailCalls()).toBe(24))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(detailCalls()).toBe(24)
     expect(SEARCH_DELAY_MS).toBe(300)
   })
 
@@ -307,7 +345,7 @@ describe('PokemonCatalog search when the user goes back to an earlier query', ()
 
   async function searchFor(query: string, summary: string) {
     fireEvent.change(searchBox(), { target: { value: query } })
-    expect(await screen.findByText(summary)).toBeInTheDocument()
+    expect(await screen.findByText(summary, summaryOnly)).toBeInTheDocument()
   }
 
   it('"Load more" adds only the next matches of the query on screen', async () => {
@@ -324,10 +362,10 @@ describe('PokemonCatalog search when the user goes back to an earlier query', ()
     fireEvent.change(searchBox(), { target: { value: 'pokemon 1' } })
     api.detailDelay = 0
 
-    expect(screen.getByText('Showing 24 of 111 matches')).toBeInTheDocument()
+    expect(screen.getByText('Showing 24 of 111 matches', summaryOnly)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
 
-    expect(await screen.findByText('Showing 48 of 111 matches')).toBeInTheDocument()
+    expect(await screen.findByText('Showing 48 of 111 matches', summaryOnly)).toBeInTheDocument()
     expect(cardNames()[24]).toBe('Pokemon 113')
     expect(cardNames()[47]).toBe('Pokemon 136')
   })
@@ -351,7 +389,7 @@ describe('PokemonCatalog search when the user goes back to an earlier query', ()
     const button = await screen.findByRole('button', { name: 'Load more' }, { timeout: 100 })
     expect(button).toBeEnabled()
     fireEvent.click(button)
-    expect(await screen.findByText('Showing 48 of 111 matches')).toBeInTheDocument()
+    expect(await screen.findByText('Showing 48 of 111 matches', summaryOnly)).toBeInTheDocument()
   })
 })
 
@@ -663,7 +701,7 @@ describe('PokemonCatalog details dialog', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).includes('offset=24')) await secondPage
+        if (String(input).endsWith('/pokemon/pokemon-25')) await secondPage
         return api(input)
       }),
     )
@@ -692,7 +730,7 @@ describe('PokemonCatalog details dialog', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) =>
-        pageFails && String(input).includes('offset=24')
+        pageFails && String(input).endsWith('/pokemon/pokemon-25')
           ? new Response('', { status: 500 })
           : api(input),
       ),
@@ -740,5 +778,131 @@ describe('PokemonCatalog details dialog', () => {
 
     await within(dialog()).findByRole('heading', { name: 'Pokemon 1', level: 2 })
     expect(within(dialog()).queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('PokemonCatalog counter and order', () => {
+  const counter = () => screen.getByTestId('grid-counter')
+  const cardNames = () =>
+    screen.queryAllByTestId('pokemon-card').map((card) => within(card).getByRole('heading').textContent)
+  const searchBox = () => screen.getByRole('searchbox', { name: 'Search Pokémon by name or number' })
+
+  it('shows under the grid how many Pokémon are shown out of all', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(1350)))
+    renderCatalog()
+
+    await screen.findAllByTestId('pokemon-card')
+    expect(counter()).toHaveTextContent('Showing 24 of 1,350 Pokémon')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await vi.waitFor(() => expect(counter()).toHaveTextContent('Showing 48 of 1,350 Pokémon'))
+  })
+
+  it('keeps the counter when everything is loaded', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(30)))
+    renderCatalog()
+
+    await screen.findAllByTestId('pokemon-card')
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+
+    await vi.waitFor(() => expect(counter()).toHaveTextContent('Showing 30 of 30 Pokémon'))
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
+  })
+
+  it('counts the matches of a search', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog('/pokemon?q=%23077')
+
+    await vi.waitFor(() => expect(counter()).toHaveTextContent('Showing 1 of 1 match'))
+  })
+
+  it('shows the order from the address, and "Load more" continues it', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(30)))
+    renderCatalog('/pokemon?sort=number-desc')
+
+    await vi.waitFor(() => expect(cardNames()[0]).toBe('Pokemon 30'))
+    expect(screen.getByRole('combobox', { name: 'Sort Pokémon' })).toHaveTextContent('Highest number')
+    expect(cardNames()[23]).toBe('Pokemon 7')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await vi.waitFor(() => expect(cardNames()).toHaveLength(30))
+    expect(cardNames().slice(24)).toEqual(Array.from({ length: 6 }, (_, i) => `Pokemon ${6 - i}`))
+  })
+
+  it('sorts by name', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(12)))
+    renderCatalog('/pokemon?sort=name-desc')
+
+    // "pokemon-9" > "pokemon-8" > … > "pokemon-2" > "pokemon-12" > "pokemon-11" > …
+    await vi.waitFor(() => expect(cardNames()[0]).toBe('Pokemon 9'))
+    expect(cardNames().slice(7)).toEqual(['Pokemon 2', 'Pokemon 12', 'Pokemon 11', 'Pokemon 10', 'Pokemon 1'])
+  })
+
+  it('reloads the first page in the new order and keeps it in the address', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    render(
+      <MemoryRouter initialEntries={['/pokemon']}>
+        <PokemonCatalog />
+        <SortLink sort="number-desc" />
+        <LocationProbe />
+      </MemoryRouter>,
+    )
+
+    await vi.waitFor(() => expect(cardNames()[0]).toBe('Pokemon 1'))
+    fireEvent.click(screen.getByRole('button', { name: 'Sort number-desc' }))
+
+    await vi.waitFor(() => expect(cardNames()[0]).toBe('Pokemon 100'))
+    expect(cardNames()).toHaveLength(24)
+    expect(counter()).toHaveTextContent('Showing 24 of 100 Pokémon')
+    expect(screen.getByTestId('location')).toHaveTextContent('/pokemon?sort=number-desc')
+  })
+
+  it('uses the number order for an unknown order in the address', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog('/pokemon?sort=type')
+
+    await vi.waitFor(() => expect(cardNames()[0]).toBe('Pokemon 1'))
+    expect(screen.getByRole('combobox', { name: 'Sort Pokémon' })).toHaveTextContent('Lowest number')
+  })
+
+  it('sorts the search results too', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    renderCatalog('/pokemon?q=pokemon+5&sort=number-desc')
+
+    expect(searchBox()).toHaveValue('pokemon 5')
+    await vi.waitFor(() =>
+      expect(cardNames()).toEqual([
+        ...Array.from({ length: 10 }, (_, i) => `Pokemon ${59 - i}`),
+        'Pokemon 5',
+      ]),
+    )
+  })
+})
+
+describe('PokemonCatalog order and search together', () => {
+  it('keeps a letter typed just before the order changes', async () => {
+    vi.stubGlobal('fetch', vi.fn(fakePokeApi(100)))
+    render(
+      <MemoryRouter initialEntries={['/pokemon']}>
+        <PokemonCatalog />
+        <SortButton />
+        <LocationProbe />
+      </MemoryRouter>,
+    )
+    await screen.findAllByTestId('pokemon-card')
+    const searchBox = screen.getByRole('searchbox', { name: 'Search Pokémon by name or number' })
+    fireEvent.change(searchBox, { target: { value: 'pik' } })
+    expect(screen.getByTestId('location')).toHaveTextContent('/pokemon?q=pik')
+
+    // The order changes before the address has the last letter.
+    act(() => {
+      fireEvent.change(searchBox, { target: { value: 'pika' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Sort by name' }))
+    })
+
+    expect(searchBox).toHaveValue('pika')
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/pokemon?q=pika&sort=name-desc'),
+    )
   })
 })

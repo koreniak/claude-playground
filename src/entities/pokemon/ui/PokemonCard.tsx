@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import { ImageOff } from 'lucide-react'
 
 import { Badge, Card, CardContent } from '@/shared/ui'
@@ -10,6 +10,14 @@ interface PokemonCardProps {
   pokemon: Pokemon
   /** Makes the whole card a button that calls this. */
   onSelect?: () => void
+}
+
+/** Shows the full name on hover, only when it does not fit and ends with "…". */
+function showFullNameIfCut(event: MouseEvent<HTMLElement>, name: string) {
+  const element = event.currentTarget
+  const isCut = element.scrollWidth > element.clientWidth
+  if (isCut) element.title = name
+  else element.removeAttribute('title')
 }
 
 export function PokemonCard({ pokemon, onSelect }: PokemonCardProps) {
@@ -45,14 +53,18 @@ export function PokemonCard({ pokemon, onSelect }: PokemonCardProps) {
       </div>
 
       <CardContent className="flex items-center justify-between gap-3 px-4 py-3.5">
-        <h2 className="truncate text-base font-semibold tracking-tight text-foreground">
+        <h2
+          className="min-w-0 truncate text-base font-semibold tracking-tight text-foreground"
+          onMouseEnter={onSelect ? undefined : (event) => showFullNameIfCut(event, name)}
+        >
           {onSelect ? (
             // The ::after layer stretches over the card, so a click anywhere opens it,
             // while the button keeps a valid structure and the name as its label.
             <button
               type="button"
               onClick={onSelect}
-              className="outline-none after:absolute after:inset-0 after:content-['']"
+              onMouseEnter={(event) => showFullNameIfCut(event, name)}
+              className="block max-w-full truncate text-left outline-none after:absolute after:inset-0 after:content-['']"
             >
               {name}
             </button>
@@ -61,7 +73,7 @@ export function PokemonCard({ pokemon, onSelect }: PokemonCardProps) {
           )}
         </h2>
         <Badge
-          className="bg-(--type) text-[0.6875rem] font-semibold tracking-wide text-white uppercase shadow-sm"
+          className="shrink-0 bg-(--type) text-[0.6875rem] font-semibold tracking-wide text-white uppercase shadow-sm"
         >
           {pokemon.primaryType}
         </Badge>

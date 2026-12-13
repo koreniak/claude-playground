@@ -1,8 +1,8 @@
 export {
   fetchPokemonDetails,
   fetchPokemonIndex,
-  fetchPokemonPage,
   fetchPokemonProfile,
+  loadPokemonIndex,
   PAGE_SIZE,
   toPokemon,
   toPokemonProfile,
@@ -15,11 +15,17 @@ export {
   formatStatName,
   formatWeight,
 } from './lib/format'
+export {
+  DEFAULT_SORT,
+  isPokemonSort,
+  SORT_OPTIONS,
+  sortPokemonIndex,
+  type PokemonSort,
+} from './lib/sort'
 export type {
   Pokemon,
   PokemonAbility,
   PokemonIndexEntry,
-  PokemonPage,
   PokemonProfile,
   PokemonStat,
 } from './model/types'

@@ -1,5 +1,6 @@
 import { motion } from 'motion/react'
 
+import { ScrollToTopButton } from '@/shared/ui'
 import { PokemonCatalog } from '@/widgets/pokemon-catalog'
 
 export function PokemonCatalogPage() {
@@ -17,6 +18,7 @@ export function PokemonCatalogPage() {
         </p>
       </motion.div>
       <PokemonCatalog />
+      <ScrollToTopButton />
     </main>
   )
 }

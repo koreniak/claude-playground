@@ -100,8 +100,3 @@ export interface Pokemon {
   imageUrl: string | null
   primaryType: string
 }
-
-export interface PokemonPage {
-  items: Pokemon[]
-  hasMore: boolean
-}

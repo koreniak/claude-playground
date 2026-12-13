@@ -2,9 +2,9 @@ import { useLayoutEffect, useRef } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { fakePokeApi } from '@/entities/pokemon/testing'
+import { fakePokeApi, resetPokemonIndex } from '@/entities/pokemon/testing'
 
-import { resetPokemonIndex, usePokemonSearch } from './usePokemonSearch'
+import { usePokemonSearch } from './usePokemonSearch'
 
 afterEach(() => {
   vi.unstubAllGlobals()
