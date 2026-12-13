@@ -4,11 +4,17 @@ import { POKEAPI_BASE_URL } from '@/shared/config'
 import type {
   Pokemon,
   PokemonDetailResponse,
+  PokemonIndexEntry,
   PokemonListResponse,
   PokemonPage,
 } from '../model/types'
 
 export const PAGE_SIZE = 24
+
+/** Larger than the number of Pokémon in PokéAPI, so one request returns them all. */
+const INDEX_LIMIT = 100000
+
+const ID_IN_URL = /\/pokemon\/(\d+)\/?$/
 
 export function toPokemon(detail: PokemonDetailResponse): Pokemon {
   const primary =
@@ -25,6 +31,19 @@ export function toPokemon(detail: PokemonDetailResponse): Pokemon {
   }
 }
 
+/** Loads the details of the named Pokémon in parallel, in the given order. */
+export async function fetchPokemonDetails(
+  names: string[],
+  signal?: AbortSignal,
+): Promise<Pokemon[]> {
+  const details = await Promise.all(
+    names.map((name) =>
+      getJson<PokemonDetailResponse>(`${POKEAPI_BASE_URL}/pokemon/${name}`, signal),
+    ),
+  )
+  return details.map(toPokemon)
+}
+
 /** Loads one page of the catalog: the list, then each Pokémon's details in parallel. */
 export async function fetchPokemonPage(
   offset: number,
@@ -36,11 +55,23 @@ export async function fetchPokemonPage(
     signal,
   )
 
-  const details = await Promise.all(
-    list.results.map((entry) =>
-      getJson<PokemonDetailResponse>(`${POKEAPI_BASE_URL}/pokemon/${entry.name}`, signal),
-    ),
+  const items = await fetchPokemonDetails(
+    list.results.map((entry) => entry.name),
+    signal,
   )
 
-  return { items: details.map(toPokemon), hasMore: list.next !== null }
+  return { items, hasMore: list.next !== null }
+}
+
+/** Loads the name and number of every Pokémon in one request. */
+export async function fetchPokemonIndex(signal?: AbortSignal): Promise<PokemonIndexEntry[]> {
+  const list = await getJson<PokemonListResponse>(
+    `${POKEAPI_BASE_URL}/pokemon?limit=${INDEX_LIMIT}&offset=0`,
+    signal,
+  )
+
+  return list.results.flatMap((entry) => {
+    const id = ID_IN_URL.exec(entry.url)
+    return id ? [{ id: Number(id[1]), name: entry.name }] : []
+  })
 }

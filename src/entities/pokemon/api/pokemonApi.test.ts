@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/shared/api'
 
-import { fetchPokemonPage, toPokemon } from './pokemonApi'
+import { fetchPokemonIndex, fetchPokemonPage, toPokemon } from './pokemonApi'
 import { fakePokeApi, makeDetail } from './fixtures'
 
 describe('toPokemon', () => {
@@ -47,5 +47,37 @@ describe('fetchPokemonPage', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
 
     await expect(fetchPokemonPage(0)).rejects.toThrow(/Can't reach PokéAPI/)
+  })
+})
+
+describe('fetchPokemonIndex', () => {
+  it('loads every Pokémon in one request and reads each number from its URL', async () => {
+    const fetchMock = vi.fn<typeof fetch>(fakePokeApi(30))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const index = await fetchPokemonIndex()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(index).toHaveLength(30)
+    expect(index[24]).toEqual({ id: 25, name: 'pokemon-25' })
+  })
+
+  it('skips entries whose URL has no number', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          count: 2,
+          next: null,
+          previous: null,
+          results: [
+            { name: 'pikachu', url: 'https://pokeapi.co/api/v2/pokemon/25/' },
+            { name: 'broken', url: 'https://pokeapi.co/api/v2/pokemon/broken/' },
+          ],
+        }),
+      ),
+    )
+
+    expect(await fetchPokemonIndex()).toEqual([{ id: 25, name: 'pikachu' }])
   })
 })
