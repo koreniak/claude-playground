@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { NavLink, Link } from 'react-router'
 import { motion, useMotionValueEvent, useScroll } from 'motion/react'
 
+import { ThemeToggle } from '@/features/theme-toggle'
 import { cn } from '@/shared/lib/utils'
 import { BallIcon } from '@/shared/ui'
 
@@ -51,8 +52,9 @@ export function Header() {
       >
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-5 sm:px-8">
           <Link to="/" className="group flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            {/* The logo keeps its dark outline in both themes, like public/favicon.svg. */}
             <motion.span
-              className="text-foreground"
+              className="text-[oklch(0.21_0.015_265)]"
               animate={{ scale: scrolled ? 0.85 : 1 }}
               whileHover={{ rotate: 180 }}
               transition={{ type: 'spring', stiffness: 260, damping: 18 }}
@@ -62,37 +64,40 @@ export function Header() {
             <span className="text-lg font-bold tracking-tight text-foreground">Pokédex</span>
           </Link>
 
-          <nav aria-label="Main">
-            <ul className="flex items-center gap-1">
-              {NAV_ITEMS.map((item) => (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    end
-                    className={({ isActive }) =>
-                      cn(
-                        'relative isolate block rounded-full px-3.5 py-1.5 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                        isActive ? 'text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
-                      )
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        {isActive && (
-                          <motion.span
-                            layoutId="nav-active-pill"
-                            className="absolute inset-0 -z-10 rounded-full bg-primary shadow-card"
-                            transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                          />
-                        )}
-                        {item.label}
-                      </>
-                    )}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <div className="flex items-center gap-2">
+            <nav aria-label="Main">
+              <ul className="flex items-center gap-1">
+                {NAV_ITEMS.map((item) => (
+                  <li key={item.to}>
+                    <NavLink
+                      to={item.to}
+                      end
+                      className={({ isActive }) =>
+                        cn(
+                          'relative isolate block rounded-full px-3.5 py-1.5 text-sm font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                          isActive ? 'text-primary-foreground' : 'text-muted-foreground hover:text-foreground',
+                        )
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          {isActive && (
+                            <motion.span
+                              layoutId="nav-active-pill"
+                              className="absolute inset-0 -z-10 rounded-full bg-primary shadow-card"
+                              transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                            />
+                          )}
+                          {item.label}
+                        </>
+                      )}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <ThemeToggle />
+          </div>
         </div>
       </motion.header>
     </div>

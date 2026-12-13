@@ -25,7 +25,7 @@ export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
       data-testid="pokemon-card"
       className="group h-full gap-0 overflow-hidden border-border/60 py-0 shadow-card transition-[translate,box-shadow,border-color] duration-300 ease-out hover:-translate-y-1 hover:border-(--type)/40 hover:shadow-card-hover motion-reduce:transition-none motion-reduce:hover:translate-y-0"
     >
-      <div className="relative flex aspect-square items-center justify-center bg-[radial-gradient(circle_at_50%_40%,color-mix(in_oklch,var(--type)_22%,white),color-mix(in_oklch,var(--type)_8%,white)_70%)]">
+      <div className="relative flex aspect-square items-center justify-center bg-[radial-gradient(circle_at_50%_40%,color-mix(in_oklch,var(--type)_22%,var(--card)),color-mix(in_oklch,var(--type)_8%,var(--card))_70%)]">
         {pokemon.imageUrl ? (
           <img
             src={pokemon.imageUrl}
@@ -42,7 +42,7 @@ export function PokemonCard({ pokemon }: { pokemon: Pokemon }) {
             <span className="text-xs">No image</span>
           </div>
         )}
-        <span className="absolute top-3 left-3 rounded-full bg-white/75 px-2 py-0.5 font-mono text-xs font-medium text-muted-foreground tabular-nums backdrop-blur-sm">
+        <span className="absolute top-3 left-3 rounded-full bg-card/75 px-2 py-0.5 font-mono text-xs font-medium text-muted-foreground tabular-nums backdrop-blur-sm">
           {formatPokemonNumber(pokemon.id)}
         </span>
       </div>
